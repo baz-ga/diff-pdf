@@ -604,7 +604,7 @@ public:
         wxAcceleratorEntry accels[8];
         accels[0].Set(wxACCEL_NORMAL, WXK_PAGEUP, ID_PREV_PAGE);
         accels[1].Set(wxACCEL_NORMAL, WXK_PAGEDOWN, ID_NEXT_PAGE);
-        accels[2].Set(wxACCEL_CTRL, (int)'=', ID_ZOOM_IN);
+        accels[2].Set(wxACCEL_CTRL, (int)'+', ID_ZOOM_IN);
         accels[3].Set(wxACCEL_CTRL, (int)'-', ID_ZOOM_OUT);
         accels[4].Set(wxACCEL_CTRL, WXK_LEFT, ID_OFFSET_LEFT);
         accels[5].Set(wxACCEL_CTRL, WXK_RIGHT, ID_OFFSET_RIGHT);

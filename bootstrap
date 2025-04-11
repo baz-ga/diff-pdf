@@ -37,7 +37,7 @@
 
 # $Id$
 
-if [ ! -f configure.ac -o ! -f Makefile.am ]; then
+if [ ! -f configure.ac ] || [ ! -f Makefile.am ]; then
     echo "Please run this script from the diff-pdf source directory."
     exit 2
 fi

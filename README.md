@@ -115,7 +115,7 @@ $ xcode-select --install
 and install [Homebrew](https://brew.sh) or [MacPorts](https://www.macports.org) to manage dependencies, then:
 
 ```
-$ brew install automake autoconf wxmac poppler cairo pkg-config
+$ brew install automake autoconf wxwidgets poppler cairo pkgconf
 ```
 
 or

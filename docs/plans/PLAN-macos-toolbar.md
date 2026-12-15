@@ -1,63 +1,109 @@
-# Plan: missing toolbar buttons in `diff-pdf --view` on macOS
+# Plan: missing toolbar in `diff-pdf --view` on macOS
 
-Status: analysis only. Nothing has been changed, built or run.
+Status: cause identified, fix implemented in `diff-pdf.cpp`, verification pending.
 
-## Findings
+## Symptom
 
-1. **The build tree is stale.**
-   - The `Makefile` was configured against wxWidgets 3.2 (`WX_CFLAGS` → `include/wx-3.2`).
-   - The `./diff-pdf` binary (dated May 2025) links `libwx_osx_cocoau_core-3.2.0.3.0.dylib`.
-   - `/opt/homebrew/opt/wxwidgets` is now 3.3.1 and no longer has that library. `wxwidgets@3.2` is installed separately.
-   - Verified: `./diff-pdf` and `/usr/local/bin/diff-pdf` both fail to start (`dyld: Library not loaded … 3.2.0.3.0.dylib`).
-   - Plain `diff-pdf` on the PATH runs **Homebrew's `diff-pdf` 0.5.2_2**, linked against `wxwidgets@3.2`.
-   - So the missing buttons you see come from the **unmodified upstream code with wx 3.2**. The local edits in `diff-pdf.cpp` have never been tested.
-2. **The upstream toolbar code is fine as far as I can tell from reading the wx 3.3.1 source.**
-   - Source files read: `src/osx/cocoa/toolbar.mm` and `src/osx/carbon/frame.cpp`.
-   - `Realize()` inserts the items into the native `NSToolbar`.
-   - `SetToolBar()` then installs that toolbar in the window via `MacInstallNativeToolbar(true)`.
-   - Calling `Realize()` before `SetToolBar()` is therefore not a problem.
-3. **The local edits in `diff-pdf.cpp` are likely to make things worse.**
-   - `GetToolBar()` is added to `mainSizer`. On macOS the wxToolBar window is hidden and resized to 0 once the native toolbar is installed. A frame-managed toolbar should never go in a sizer, on any platform.
-   - Leftovers copied from the wx toolbar sample are unused: `USE_UNMANAGED_TOOLBAR`, `USE_CONTROLS_IN_TOOLBAR`, `enum Positions`.
-   - The placeholder bitmap is unused.
-   - `SetRows(2)` is called after `Realize()`, and `SetMinSize(50)` is called.
-   - Debug output was added (`std::cerr`, `wxLogMessage`).
-   - The window title was changed to `diff-pdf`.
-   - `diff-pdf.mm` is not needed, because `diff-pdf.cpp` contains no Objective-C.
-4. **Icons**
-   - `wxART_GO_BACK` and `wxART_GO_FORWARD` go through `wxMacArtProvider`.
-   - `GO_UP` and `GO_DOWN` fall back to the built-in XPMs.
-   - Zoom uses the bundled `gtk-zoom-*.xpm`.
-   - The four offset tools have an empty label (`""`), but the toolbar style uses `wxTB_HORZ_TEXT`, which shows icons with labels.
+On macOS the viewer window shows no toolbar at all: neither the buttons nor
+the toolbar strip appear.
 
-## Open questions (please answer before I go on)
+- It reproduces with Homebrew's `diff-pdf` 0.5.2 (wxWidgets 3.2).
+- It also reproduces with a local build of upstream master (0.6, `26181db`)
+  against wxWidgets 3.4.0.
 
-- What exactly is missing?
-  - (a) the whole toolbar strip,
-  - (b) an empty toolbar strip, or
-  - (c) labels shown but no icons?
-  - A screenshot would help.
-- How do you launch it? Please check with `which -a diff-pdf`.
-- Which wxWidgets should the build target, 3.3.1 or `wxwidgets@3.2`?
+## Tests performed
 
-## Proposed steps (each needs your approval)
+| Test | Result |
+| --- | --- |
+| Native toolbar switched off (`wx_mac_toolbar_no_native=1`) | Toolbar is drawn, but overlaps the page list and viewer; layout broken |
+| Binary wrapped in a minimal `.app` bundle | No change |
+| Short window title (relative file names) | No change |
 
-1. **Git:** back up the current local changes, for example `git stash` (keeping `diff-pdf.mm` and `.vscode/`). This brings back the upstream `diff-pdf.cpp`.
-2. **Build:** run `./bootstrap && ./configure [--with-wx-config=/opt/homebrew/opt/wxwidgets@3.2/bin/wx-config] && make`.
-3. **Run:** `./diff-pdf --view a.pdf b.pdf` and check whether the toolbar appears with the unmodified upstream code.
-4. **Minimal fix**, only if step 3 still shows the problem. It goes in `diff-pdf.cpp` only, depending on the symptom:
-   - (a)/(b): create the toolbar with `CreateToolBar(wxTB_HORIZONTAL | wxTB_FLAT | wxTB_HORZ_TEXT)` instead of `new wxToolBar` + `SetToolBar`, and keep it out of the sizer.
-   - (c): under `__WXOSX__`, use the bundled XPM bitmaps (or `wxBitmapBundle`) for all tools. Also give the offset tools real labels ("Left", "Right", "Up", "Down").
-5. **Clean-up:** drop the debug output and the unused sample leftovers, and restore the title (unless the title change is intended).
+Conclusions:
 
-## Workaround in the meantime
+- Icons and tools are fine.
+- The native macOS toolbar (`NSToolbar`) never shows any items.
+- Bundling and title length are not the cause.
 
-The keyboard does everything the toolbar does:
+## Cause
+
+`DiffFrame`'s constructor in `diff-pdf.cpp` builds the toolbar detached from
+the frame and attaches it afterwards:
+
+```cpp
+wxToolBar *toolbar = new wxToolBar(this, wxID_ANY, ..., wxTB_HORIZONTAL | wxTB_FLAT | wxTB_HORZ_TEXT);
+toolbar->AddTool(...);   // x11
+toolbar->Realize();      // NSToolbar not yet attached to the window
+SetToolBar(toolbar);     // attaches it now: too late
+```
+
+1. **Native toolbar is empty.**
+   - Known, still-open wxWidgets issue
+     [#13888](https://github.com/wxWidgets/wxWidgets/issues/13888):
+     "SetToolBar doesn't work if ToolBar already has tools (osx cocoa)".
+   - On Cocoa, `Realize()` populates the `NSToolbar`. When that toolbar is
+     not yet installed in the window, the toolbar stays blank.
+   - In 2012 V. Slavík (diff-pdf's author) committed a workaround for the
+     same problem in wxWidgets' XRC handler: call `Realize()` after attaching.
+2. **Non-native fallback is broken.**
+   - On wxOSX, `wxFrame::SetToolBar()` only installs or uninstalls the native
+     toolbar.
+   - Only `wxFrame::CreateToolBar()` calls `PositionToolBar()`.
+   - With `new wxToolBar` + `SetToolBar()`, the non-native toolbar is
+     therefore never positioned or sized. It keeps a default size and the
+     sizer-managed gutter and viewer overlap it.
+
+## Proposed fix (`diff-pdf.cpp` only)
+
+Use the standard wxWidgets pattern:
+
+1. Create the toolbar through the frame.
+2. Add the tools.
+3. Realize it.
+
+```cpp
+wxToolBar *toolbar =
+    CreateToolBar(wxTB_HORIZONTAL | wxTB_FLAT | wxTB_HORZ_TEXT);
+
+toolbar->AddTool(...);   // unchanged
+...
+toolbar->Realize();
+// SetToolBar(toolbar) removed: CreateToolBar() already attached it
+```
+
+- `CreateToolBar()` = `new wxToolBar(this, ...)` + `SetToolBar()` (installs
+  the native toolbar) + `PositionToolBar()`, all before any tool is added.
+  This fixes both problems above.
+- It is the documented approach, used by the wxWidgets toolbar sample, so
+  it is safe on GTK and MSW as well.
+- The rest of the constructor stays as it is. The toolbar must **not** be
+  added to the sizer: the frame manages it.
+
+## Open points
+
+- Commit `kuxq` on this branch adds
+  `toolbar->SetToolBitmapSize(wxSize(16, 16))`. It is unrelated to the bug,
+  and macOS recommends 32×32 toolbar icons. Keep it or drop it?
+- The four offset tools have empty labels (`""`). With `wxTB_HORZ_TEXT` the
+  native toolbar shows icon and label. Optional follow-up: real labels such
+  as "Left", "Right", "Up", "Down".
+
+## Verification (needs approval)
+
+1. Run `make`, then `./diff-pdf --view a.pdf b.pdf`. Expected: the native
+   toolbar shows all 11 tools, and clicking each one works.
+2. Run with `wx_mac_toolbar_no_native=1`. Expected: the toolbar sits above
+   the gutter and viewer, with no overlap.
+3. Ideally also check on Linux (GTK) and Windows, for example in CI.
+
+## Workaround until fixed
+
+The keyboard covers all toolbar actions:
 
 | Keys | Action |
 | --- | --- |
 | PgUp / PgDown | previous / next page |
-| `+` / `-` | zoom in / out |
+| Cmd + `=` / Cmd + `-` | zoom in / out |
 | Cmd + arrows | offset the pages |
-| Cmd+< / Cmd+> | show the left / right document |
-| Cmd+D | back to the diff view |
+| Cmd + `,` / Cmd + `.` | show the left / right document |
+| Cmd + D | back to the diff view |

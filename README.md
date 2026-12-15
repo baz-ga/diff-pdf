@@ -71,12 +71,20 @@ or MSYS) is required. Compilation is done in the usual way:
 $ ./bootstrap
 $ ./configure
 $ make
-$ make install
+$ sudo make install
 ```
 
 (Note that the first step, running the `./bootstrap` script, is only required
 when building sources checked from version control system, i.e. when `configure`
 and `Makefile.in` files are missing.)
+
+By default, diff-pdf is installed into `/usr/local`, which usually requires
+`sudo`. To install somewhere else, e.g. into your home directory without
+`sudo`, pass a different prefix: `./configure --prefix=$HOME/.local`.
+
+After upgrading any of the dependencies (e.g. wxWidgets), run `make clean`
+before `make`. Otherwise object files compiled against the old version may be
+reused and linking fails with undefined symbols.
 
 As for dependencies, diff-pdf requires the following libraries:
 
@@ -124,6 +132,15 @@ or
 $ sudo port install automake autoconf wxWidgets-3.0 poppler cairo pkgconfig
 ```
 
+If `./bootstrap` fails with `autom4te: /usr/bin/perl5.30: bad interpreter`,
+your Homebrew `autoconf` was installed on an older macOS version that shipped a
+Perl version no longer present. Reinstall it with `brew reinstall autoconf`.
+
+If diff-pdf is also installed via Homebrew, its binary in `/opt/homebrew/bin`
+takes precedence over the self-built one in `/usr/local/bin`. Run
+`brew unlink diff-pdf` to use your own build (`brew link diff-pdf` reverts
+this) and check with `which -a diff-pdf` which binary is used.
+
 Note that many more libraries are required on Windows, where none of the
 libraries Cairo and Poppler use are normally available. At the time of writing,
 transitive cover of the above dependencies included fontconfig, freetype, glib,
@@ -164,7 +181,8 @@ included with MSYS, using these commands:
 
 ## Installing
 
-On Unix, the usual `make install` is sufficient.
+On Unix, the usual `make install` is sufficient (run it with `sudo` when
+installing into the default prefix `/usr/local`, see above).
 
 On Windows, installation is not necessary, just copy the files somewhere. If
 you built it following the instructions above, all the necessary files will be

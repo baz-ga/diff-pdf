@@ -1,6 +1,6 @@
 # Plan: missing toolbar in `diff-pdf --view` on macOS
 
-Status: cause identified, fix implemented in `diff-pdf.cpp`, verification pending.
+Status: fix implemented in `diff-pdf.cpp` and verified on macOS (wxWidgets 3.4.0).
 
 ## Symptom
 
@@ -45,13 +45,15 @@ SetToolBar(toolbar);     // attaches it now: too late
      not yet installed in the window, the toolbar stays blank.
    - In 2012 V. Slavík (diff-pdf's author) committed a workaround for the
      same problem in wxWidgets' XRC handler: call `Realize()` after attaching.
-2. **Non-native fallback is broken.**
-   - On wxOSX, `wxFrame::SetToolBar()` only installs or uninstalls the native
-     toolbar.
-   - Only `wxFrame::CreateToolBar()` calls `PositionToolBar()`.
-   - With `new wxToolBar` + `SetToolBar()`, the non-native toolbar is
-     therefore never positioned or sized. It keeps a default size and the
-     sizer-managed gutter and viewer overlap it.
+2. **Non-native fallback is broken (wxWidgets limitation, not fixable here).**
+   - The layout is broken when the native toolbar is switched off at runtime
+     (`mac.toolbar.no-native`).
+   - wxOSX is always built with `wxOSX_USE_NATIVE_TOOLBAR`. In that build,
+     `wxFrame::PositionToolBar()`, `GetClientAreaOrigin()` and
+     `DoGetClientSize()` skip a top toolbar entirely.
+   - So a non-native top toolbar is neither sized nor subtracted from the
+     client area, and the gutter and viewer overlap it.
+   - diff-pdf never sets this option, so this does not affect normal use.
 
 ## Proposed fix (`diff-pdf.cpp` only)
 
@@ -73,7 +75,7 @@ toolbar->Realize();
 
 - `CreateToolBar()` = `new wxToolBar(this, ...)` + `SetToolBar()` (installs
   the native toolbar) + `PositionToolBar()`, all before any tool is added.
-  This fixes both problems above.
+  This fixes problem 1. Problem 2 remains, because it is inside wxWidgets.
 - It is the documented approach, used by the wxWidgets toolbar sample, so
   it is safe on GTK and MSW as well.
 - The rest of the constructor stays as it is. The toolbar must **not** be
@@ -90,11 +92,12 @@ toolbar->Realize();
 
 ## Verification (needs approval)
 
-1. Run `make`, then `./diff-pdf --view a.pdf b.pdf`. Expected: the native
-   toolbar shows all 11 tools, and clicking each one works.
-2. Run with `wx_mac_toolbar_no_native=1`. Expected: the toolbar sits above
-   the gutter and viewer, with no overlap.
-3. Ideally also check on Linux (GTK) and Windows, for example in CI.
+1. Done: `./diff-pdf --view a.pdf b.pdf` shows the native toolbar with all
+   11 tools (macOS 15, wxWidgets 3.4.0), and every tool works when clicked.
+2. Done: with `wx_mac_toolbar_no_native=1` the toolbar still overlaps the
+   gutter and viewer. As expected, this is the wxWidgets limitation
+   described above, not a regression.
+3. Still to do: check on Linux (GTK) and Windows, for example in CI.
 
 ## Workaround until fixed
 

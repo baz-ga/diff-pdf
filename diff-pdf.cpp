@@ -670,13 +670,13 @@ public:
         const int stat_widths[] = { -1, 150 };
         SetStatusWidths(2, stat_widths);
 
+        // Let the frame create the toolbar so that it is attached to the
+        // frame (and, on macOS, installed as the native toolbar) before any
+        // tools are added and Realize() is called. Creating it separately and
+        // calling SetToolBar() afterwards results in an empty native toolbar
+        // on macOS (see wxWidgets issue #13888).
         wxToolBar *toolbar =
-            new wxToolBar
-                (
-                    this, wxID_ANY,
-                    wxDefaultPosition, wxDefaultSize,
-                    wxTB_HORIZONTAL | wxTB_FLAT | wxTB_HORZ_TEXT
-                );
+            CreateToolBar(wxTB_HORIZONTAL | wxTB_FLAT | wxTB_HORZ_TEXT);
 
         toolbar->AddTool(ID_PREV_PAGE, "Previous", BMP_PREV_PAGE,
                          "Go to previous page (PgUp)");
@@ -702,7 +702,6 @@ public:
                          "Show right document (Ctrl+>)");
 
         toolbar->Realize();
-        SetToolBar(toolbar);
 
         wxAcceleratorEntry accels[11];
         accels[0].Set(wxACCEL_NORMAL, WXK_PAGEUP, ID_PREV_PAGE);
